@@ -183,7 +183,8 @@ def test_L8b_the_last_option_shows_only_the_last_lines(tmp_path: Path) -> None:
     for index in range(30):
         log_event(path, "message_in", thread_id="t1", text=f"line-{index}", chars=6)
     buffer = StringIO()
-    cmd_logs(path, last=20, write=buffer.write)
+    # print() adds the newline itself, so the test's sink does it too.
+    cmd_logs(path, last=20, write=lambda row: buffer.write(row + "\n"))
     shown = [row for row in buffer.getvalue().splitlines() if row.strip()]
     assert len(shown) == 20  # never the whole 30-line file
     assert any("line-29" in row for row in shown)

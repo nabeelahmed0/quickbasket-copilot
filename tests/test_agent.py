@@ -15,7 +15,7 @@ from pathlib import Path
 
 from langchain_core.messages import ToolMessage
 
-from copilot.agent import TOOL_NAMES, build_agent, build_instructions
+from copilot.agent import TOOL_NAMES, build_agent, build_instructions, text_of
 from copilot.cli import parse_line, run_chat, stream_turn
 from copilot.store import Store
 from tests.fakes import FakeChatModel
@@ -278,3 +278,12 @@ def test_L3a_a_chat_writes_message_in_tool_call_message_out(tmp_path: Path) -> N
 def test_build_agent_uses_an_in_memory_checkpointer_by_default(tmp_path: Path) -> None:
     agent = agent_for(FakeChatModel(), tmp_path / "copilot.jsonl")
     assert agent.checkpointer is not None  # memory works without passing one
+
+
+# --- a reply the real model gave us by hand ---------------------------------
+def test_text_of_reads_a_reply_that_is_a_list_of_blocks() -> None:
+    from langchain_core.messages import AIMessage
+
+    blocks = AIMessage(content=[{"type": "text", "text": "Your order is out for delivery."}])
+    assert text_of(blocks) == "Your order is out for delivery."
+    assert text_of(AIMessage(content="plain text")) == "plain text"
