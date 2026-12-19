@@ -1,7 +1,7 @@
 # Spec: Store tools and privacy
 
 - Feature: 01 Store tools and privacy
-- Status: Checked
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
