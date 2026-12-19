@@ -88,6 +88,7 @@ class Store:
 
     def __init__(self, data_dir: str = "data", today: str | date | None = None) -> None:
         base = Path(data_dir)
+        self.data_dir: Path = base  # where policies.md lives, for the agent's instructions
         raw_orders: list[dict[str, Any]] = json.loads(
             (base / "orders.json").read_text(encoding="utf-8")
         )
@@ -108,6 +109,11 @@ class Store:
         self._refunded_lines: set[tuple[str, str]] = set()
         self._next_ticket = 1
         self._next_refund = 1
+
+    @property
+    def today(self) -> str:
+        """The store's date as text, like "2026-12-21" (the agent's instructions use it)."""
+        return self._today.isoformat()
 
     # --- orders (R1 to R4) -------------------------------------------------
     def get_order(self, order_id: Any) -> dict[str, Any] | None:
