@@ -1,0 +1,22 @@
+[project]
+name = "quickbasket-copilot"
+version = "0.1.0"
+description = "AI support copilot for QuickBasket (SMIT BootCamp 8.0, LangChain)"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "langchain>=1.7",
+    "langgraph",
+    "langchain-google-genai",
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
