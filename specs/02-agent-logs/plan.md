@@ -37,6 +37,7 @@ the caller gives (tests use `tmp_path`). `logs/` is never committed.
 | `build_tools(store)` | the store | the 5 tools, in `TOOL_NAMES` order, each with `metadata["requires_approval"]` | R24-b, R24-d |
 | `build_instructions(store)` | the store | the system prompt: policies + behaviour rules + today's date | R25 |
 | `build_agent(model, store, checkpointer=None, log_path="logs/copilot.jsonl")` | model from outside (never created here), store | a `create_agent` agent with the 5 tools, the instructions, the logging middleware and a checkpointer (`MemorySaver` when none is given); the tool list is also readable as `agent.tools` | R24-a, R26, R28, R29 |
+| `text_of(message)` | any chat message | its text as one string (Gemini returns a list of content blocks; found by hand in task 9) | used by the reply and by `message_out` |
 | `main(argv)` | `sys.argv[1:]` | `chat`, `logs`, `logs --last 20` (and `triage` later) | R27, L8 |
 | `run_chat(agent, read=input, write=print)` | the agent and two functions | runs the loop until `exit` | R26-c, R27 |
 | `stream_turn(agent, message, thread_id, write)` | one message | prints `using <tool>` per tool step, then the reply once; returns the reply | R27-a, R27-b |
@@ -95,8 +96,8 @@ like a Google API key with `[API_KEY]`, and only then cuts `text` to the limit f
 
 ## 6. Test plan
 Tests never call the real model and never need `.env` (they use `tests/fakes.py`), and every log
-file lives in `tmp_path`. 28 tests, one per acceptance criterion, plus 1 for the default
-checkpointer = 29.
+file lives in `tmp_path`. 28 tests, one per acceptance criterion, plus 2 (the default checkpointer
+and the content-blocks fix found by hand in task 9) = 30.
 
 | Test name | Checks criterion | Test file |
 |---|---|---|
@@ -117,6 +118,7 @@ checkpointer = 29.
 | test_R29a_only_the_one_allowed_file_creates_a_model | R29-a | tests/test_agent.py |
 | test_L3a_a_chat_writes_message_in_tool_call_message_out | L3-a | tests/test_agent.py |
 | test_build_agent_uses_an_in_memory_checkpointer_by_default | contract, section 4 | tests/test_agent.py |
+| test_text_of_reads_a_reply_that_is_a_list_of_blocks | found by hand in task 9: a real Gemini reply is a list of content blocks, not a string | tests/test_agent.py |
 | test_L1a_every_line_is_one_json_object | L1-a | tests/test_logs.py |
 | test_L2a_lines_have_time_level_event_and_thread_id | L2-a | tests/test_logs.py |
 | test_L4a_personal_data_is_masked_in_texts_dicts_and_lists | L4-a | tests/test_logs.py |
