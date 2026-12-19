@@ -1,0 +1,104 @@
+"""Settings and the one place where a chat model is created (TECH-REQUIREMENTS S4, S5).
+
+Rules for this file (S4):
+- the model comes from the MODEL setting, never from code;
+- the API key comes only from .env (GOOGLE_API_KEY), never from code;
+- a few retries and an in-memory rate limiter keep us under REQUESTS_PER_MINUTE;
+- the temperature is never set (Gemini 3 keeps its default);
+- a missing key or model name stops with a clear message, not a long traceback.
+
+`python -m copilot.config` is the only command that needs a real key: it makes
+one real call and prints the reply (S5).
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from dotenv import load_dotenv
+from langchain.chat_models import init_chat_model
+from langchain_core.rate_limiters import InMemoryRateLimiter
+
+# The project's fixed "today" (client brief: today is 21 December 2026).
+DEFAULT_TODAY = "2026-12-21"
+DEFAULT_MODEL = "google_genai:gemini-3.1-flash-lite"
+DEFAULT_REQUESTS_PER_MINUTE = 6.0
+
+
+class ModelConfigError(RuntimeError):
+    """Raised when the settings needed to build the model are missing or invalid."""
+
+
+def _setting(name: str, default: str = "") -> str:
+    """Read one setting from the environment (load_dotenv makes .env visible)."""
+    load_dotenv()
+    return (os.getenv(name) or default).strip()
+
+
+def store_today() -> str:
+    """Return the STORE_TODAY date as text, like "2026-12-21" (contract, section 4)."""
+    return _setting("STORE_TODAY", DEFAULT_TODAY)
+
+
+def requests_per_minute() -> float:
+    """Return the REQUESTS_PER_MINUTE limit, falling back to 6 when it is not a number."""
+    raw = _setting("REQUESTS_PER_MINUTE")
+    try:
+        value = float(raw) if raw else DEFAULT_REQUESTS_PER_MINUTE
+    except ValueError:
+        value = DEFAULT_REQUESTS_PER_MINUTE
+    return value if value > 0 else DEFAULT_REQUESTS_PER_MINUTE
+
+
+def get_model() -> Any:
+    """Build the chat model named in MODEL, with retries and a rate limiter (S4).
+
+    Returns:
+        The chat model, ready to use. Never call this inside store.py, safety.py,
+        logs.py or agent.py: those files receive the model as an argument.
+
+    Raises:
+        ModelConfigError: if GOOGLE_API_KEY or MODEL is missing.
+    """
+    api_key = _setting("GOOGLE_API_KEY")
+    if not api_key:
+        raise ModelConfigError(
+            "GOOGLE_API_KEY is missing. Copy .env.example to .env and paste your key "
+            "from https://aistudio.google.com (Get API key). Keep the key secret."
+        )
+
+    model_name = _setting("MODEL")
+    if not model_name:
+        raise ModelConfigError(
+            "MODEL is missing. Copy .env.example to .env and set "
+            "MODEL=google_genai:MODEL-NAME with the exact name from AI Studio."
+        )
+
+    rpm = requests_per_minute()
+    rate_limiter = InMemoryRateLimiter(
+        requests_per_second=rpm / 60.0,
+        check_every_n_seconds=0.1,
+        max_bucket_size=1.0,
+    )
+    # No temperature: Gemini 3 keeps its default (S4).
+    return init_chat_model(model_name, max_retries=3, rate_limiter=rate_limiter)
+
+
+def main() -> int:
+    """Check the key and the model: one real call, one printed reply (S5)."""
+    try:
+        model = get_model()
+    except ModelConfigError as exc:
+        print(f"Cannot start: {exc}")
+        return 1
+
+    reply = model.invoke(
+        "Reply with exactly one short sentence: confirm you are the QuickBasket support copilot."
+    )
+    print(getattr(reply, "content", reply))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
