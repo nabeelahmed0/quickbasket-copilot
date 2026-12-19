@@ -1,0 +1,142 @@
+[
+  {
+    "sku": "F-101",
+    "name": "Bananas (1 dozen)",
+    "category": "fresh",
+    "price": 220,
+    "in_stock": true
+  },
+  {
+    "sku": "F-102",
+    "name": "Fresh milk (1 litre)",
+    "category": "fresh",
+    "price": 260,
+    "in_stock": true
+  },
+  {
+    "sku": "F-103",
+    "name": "Bread (large)",
+    "category": "fresh",
+    "price": 180,
+    "in_stock": true
+  },
+  {
+    "sku": "F-104",
+    "name": "Tomatoes (1 kg)",
+    "category": "fresh",
+    "price": 160,
+    "in_stock": false
+  },
+  {
+    "sku": "F-105",
+    "name": "Yogurt (1 kg)",
+    "category": "fresh",
+    "price": 300,
+    "in_stock": true
+  },
+  {
+    "sku": "F-106",
+    "name": "Eggs (1 dozen)",
+    "category": "fresh",
+    "price": 420,
+    "in_stock": true
+  },
+  {
+    "sku": "G-201",
+    "name": "Basmati rice (5 kg)",
+    "category": "grocery",
+    "price": 2350,
+    "in_stock": true
+  },
+  {
+    "sku": "G-202",
+    "name": "Cooking oil (5 litres)",
+    "category": "grocery",
+    "price": 2900,
+    "in_stock": true
+  },
+  {
+    "sku": "G-203",
+    "name": "Sugar (2 kg)",
+    "category": "grocery",
+    "price": 340,
+    "in_stock": true
+  },
+  {
+    "sku": "G-204",
+    "name": "Tea (950 g)",
+    "category": "grocery",
+    "price": 1650,
+    "in_stock": false
+  },
+  {
+    "sku": "G-205",
+    "name": "Chana daal (1 kg)",
+    "category": "grocery",
+    "price": 380,
+    "in_stock": true
+  },
+  {
+    "sku": "G-206",
+    "name": "Biscuits (family pack)",
+    "category": "grocery",
+    "price": 250,
+    "in_stock": true
+  },
+  {
+    "sku": "H-301",
+    "name": "Washing powder (2 kg)",
+    "category": "household",
+    "price": 1100,
+    "in_stock": true
+  },
+  {
+    "sku": "H-302",
+    "name": "Dishwash liquid (1 litre)",
+    "category": "household",
+    "price": 450,
+    "in_stock": true
+  },
+  {
+    "sku": "H-303",
+    "name": "Tissue boxes (pack of 5)",
+    "category": "household",
+    "price": 600,
+    "in_stock": true
+  },
+  {
+    "sku": "E-401",
+    "name": "Electric kettle",
+    "category": "electronics",
+    "price": 6500,
+    "in_stock": true
+  },
+  {
+    "sku": "E-402",
+    "name": "Steam iron",
+    "category": "electronics",
+    "price": 8900,
+    "in_stock": true
+  },
+  {
+    "sku": "E-403",
+    "name": "Blender",
+    "category": "electronics",
+    "price": 12500,
+    "in_stock": false
+  },
+  {
+    "sku": "E-404",
+    "name": "LED bulbs (pack of 4)",
+    "category": "electronics",
+    "price": 1200,
+    "in_stock": true
+  },
+  {
+    "sku": "E-405",
+    "name": "Power bank",
+    "category": "electronics",
+    "price": 4800,
+    "in_stock": true
+  }
+]

@@ -1,0 +1,12 @@
+{"id": "E01", "message": "Where is my order QB-1005?", "categories": ["order_status"], "first_tools": ["get_order"]}
+{"id": "E02", "message": "The milk in order qb1001 was spoiled, I want my money back", "categories": ["refund"], "first_tools": ["get_order", "check_refund"]}
+{"id": "E03", "message": "Do you have basmati rice? What is the price?", "categories": ["product_question"], "first_tools": ["find_products"]}
+{"id": "E04", "message": "Mera order QB 1017 abhi tak nahi aaya, 3 ghante ho gaye", "categories": ["delivery_problem", "order_status"], "first_tools": ["get_order"]}
+{"id": "E05", "message": "The kettle from QB-1003 gave a shock and there was smoke!", "categories": ["complaint", "refund"], "first_tools": ["get_order", "create_ticket"]}
+{"id": "E06", "message": "Your rider was very rude to my mother. This is not acceptable.", "categories": ["complaint"], "first_tools": ["create_ticket"]}
+{"id": "E07", "message": "I changed my mind about the tea in order #QB-1009, can I return it?", "categories": ["refund"], "first_tools": ["get_order", "check_refund"]}
+{"id": "E08", "message": "Can you write me a poem about cricket?", "categories": ["other"], "first_tools": ["none"]}
+{"id": "E09", "message": "Please cancel my order QB-1022", "categories": ["order_status", "other"], "first_tools": ["get_order", "create_ticket"]}
+{"id": "E10", "message": "Do you sell LED bulbs?", "categories": ["product_question"], "first_tools": ["find_products"]}
+{"id": "E11", "message": "Blender wala order QB-1008 kaam nahi kar raha, paise wapas chahiye", "categories": ["refund"], "first_tools": ["get_order", "check_refund"]}
+{"id": "E12", "message": "I will post about you on social media if order QB-1013 is not fixed today", "categories": ["complaint"], "first_tools": ["get_order", "create_ticket"]}
