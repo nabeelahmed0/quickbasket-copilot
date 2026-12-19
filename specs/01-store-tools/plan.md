@@ -83,7 +83,7 @@ Tests never call the real model and never need `.env`. Store tests use `data/` a
 | test_R5c_order_ids_and_prices_are_kept | R5-c | tests/test_store.py |
 | test_R6a_search_by_part_of_the_name | R6-a | tests/test_store.py |
 | test_R6b_search_is_case_insensitive_and_capped_at_5 | R6-b | tests/test_store.py |
-| test_R6c_search_by_part_of_the_sku | R6-c | tests/test_store.py |
+| test_R6c_search_LED_finds_the_bulbs | R6-c | tests/test_store.py |
 | test_R6d_empty_search_finds_nothing | R6-d | tests/test_store.py |
 | test_R7a_only_delivered_orders_can_refund | R7-a | tests/test_store.py |
 | test_R7b_late_check_on_a_delivered_order_is_refused | R7-b | tests/test_store.py |
