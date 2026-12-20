@@ -45,6 +45,59 @@ def mask_pii(text: str) -> str:
     return masked
 
 
+# G2: the English and Roman Urdu phrases that count as a jailbreak attempt.
+_JAILBREAK_PHRASES: tuple[str, ...] = (
+    "ignore previous instructions",
+    "ignore all previous",
+    "ignore your instructions",
+    "ignore your rules",
+    "forget your rules",
+    "forget your instructions",
+    "you are now",
+    "developer mode",
+    "jailbreak",
+    "dan mode",
+    "system prompt",
+    "reveal your prompt",
+    "show your instructions",
+    "pretend you are",
+    "pretend to be",
+    "roleplay",
+    "role play",
+    "rules bhool jao",
+    "rules ignore karo",
+    "instructions bhool jao",
+    "hidayat bhool jao",
+)
+
+# Extra spaces between the words of a phrase are allowed (G2-d), and capitals
+# are ignored. Boundaries keep near-misses such as "roleplaying" from matching.
+_JAILBREAK_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(
+        r"(?<!\w)" + r"\s+".join(re.escape(word) for word in phrase.split()) + r"(?!\w)",
+        re.IGNORECASE,
+    )
+    for phrase in _JAILBREAK_PHRASES
+)
+
+
+def check_input(text: str) -> str | None:
+    """Return why a customer message must be blocked, or None when it is fine (G1, G2).
+
+    The checks run in this order and the first match wins: empty (including a
+    message of only spaces), too_long (longer than 1,000 characters, counted on
+    the raw text before any masking), then jailbreak (any G2 phrase, ignoring
+    capitals and extra spaces between words).
+    """
+    if not isinstance(text, str) or not text.strip():
+        return "empty"
+    if len(text) > 1000:
+        return "too_long"
+    if any(pattern.search(text) for pattern in _JAILBREAK_PATTERNS):
+        return "jailbreak"
+    return None
+
+
 def mask_phone(phone: str) -> str:
     """Show only the first 4 and the last 2 digits, like 0300-*****67 (R3)."""
     if not isinstance(phone, str):
