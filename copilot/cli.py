@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.types import Command
 
 from copilot.agent import build_agent, text_of
 from copilot.config import ModelConfigError, get_model
@@ -61,39 +62,104 @@ def new_thread_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
+def _approval_details(action: dict[str, Any]) -> str:
+    """The refund details staff need before deciding (G8)."""
+    description = action.get("description")
+    if isinstance(description, str) and description.strip():
+        return description.strip()
+    args = action.get("args") or {}
+    return f"Tool: {action.get('name', 'tool')}\nArgs: {args}"
+
+
+def _ask_approval(
+    interrupts: list[Any],
+    read: Callable[[str], str],
+    write: Callable[[str], None],
+) -> dict[str, Any]:
+    """Show each refund and ask approve or reject with a required reason.
+
+    Returns the LangChain resume payload for the waiting approval pause. A
+    blank or unknown decision and a blank reason are asked again.
+    """
+    decisions: list[dict[str, str]] = []
+    for item in interrupts:
+        value = getattr(item, "value", item)
+        requests = value.get("action_requests", []) if isinstance(value, dict) else []
+        for action in requests or [{}]:
+            if not isinstance(action, dict):
+                action = {"description": str(action)}
+            write("Approval needed:")
+            write(_approval_details(action))
+            inline_reason = ""
+            while True:
+                typed = (read("approve or reject> ") or "").strip()
+                choice, _, rest = typed.partition(" ")
+                choice = choice.rstrip(":").lower()
+                if choice in ("approve", "reject"):
+                    inline_reason = rest.strip()
+                    break
+                write("Please type approve or reject.")
+            reason = inline_reason
+            while not reason:
+                reason = (read("reason> ") or "").strip()
+                if not reason:
+                    write("Please type a reason.")
+            decisions.append({"type": choice, "message": reason})
+    if not decisions:
+        decisions = [{"type": "reject", "message": "No approval details were provided."}]
+    return {"decisions": decisions}
+
+
 def stream_turn(
     agent: Any,
     message: str,
     thread_id: str,
     write: Callable[[str], None],
+    read: Callable[[str], str] | None = None,
 ) -> str:
     """Run one message and show the work: tool steps while it runs, the reply once (R27).
+
+    Handles a G8 staff approval pause: shows the refund details, asks for an
+    approve or reject decision with a required reason, resumes the run and
+    prints the final reply once after the output guardrails.
 
     Args:
         agent: the agent from build_agent.
         message: what the staff typed.
         thread_id: this chat's ID, used for memory and for the log lines.
         write: where the output goes (print in the terminal, a buffer in tests).
+        read: how the next staff answer is read (input in the terminal).
 
     Returns:
         the reply, after the whole run has finished.
     """
+    reader = input if read is None else read
+    config = {"configurable": {"thread_id": thread_id}}
+    context = {"thread_id": thread_id}
+    next_input: Any = {"messages": [{"role": "user", "content": message}]}
     reply = ""
-    for chunk in agent.stream(
-        {"messages": [{"role": "user", "content": message}]},
-        config={"configurable": {"thread_id": thread_id}},
-        context={"thread_id": thread_id},
-    ):
-        for update in chunk.values():
-            if not isinstance(update, dict):
-                continue
-            for item in update.get("messages", []):
-                if isinstance(item, ToolMessage):
-                    write(f"using {item.name or 'a tool'}")
-                elif isinstance(item, AIMessage):
-                    text = text_of(item)
-                    if text:
-                        reply = text
+
+    while True:
+        waiting: list[Any] = []
+        for chunk in agent.stream(next_input, config=config, context=context):
+            if "__interrupt__" in chunk:
+                waiting.extend(chunk.get("__interrupt__") or ())
+            for key, update in chunk.items():
+                if key == "__interrupt__" or not isinstance(update, dict):
+                    continue
+                for item in update.get("messages", []):
+                    if isinstance(item, ToolMessage):
+                        if getattr(item, "status", None) == "error":
+                            continue  # a rejected/unexecuted tool is not a used tool
+                        write(f"using {item.name or 'a tool'}")
+                    elif isinstance(item, AIMessage):
+                        text = text_of(item)
+                        if text:
+                            reply = text
+        if not waiting:
+            break
+        next_input = Command(resume=_ask_approval(waiting, reader, write))
+
     if reply:
         write(reply)
     return reply
@@ -128,7 +194,7 @@ def run_chat(
             continue
         if not (typed or "").strip():
             continue  # an empty line goes nowhere
-        stream_turn(agent, typed, thread_id, write)
+        stream_turn(agent, typed, thread_id, write, read=read)
 
 
 def cmd_chat(write: Callable[[str], None] = print) -> int:
