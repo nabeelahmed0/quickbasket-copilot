@@ -211,7 +211,9 @@ class HelpSearch:
                 }
             )
         results.sort(key=lambda item: item["score"], reverse=True)
-        results = results[:3]
-        if not results or results[0]["score"] < self.min_score:
+        results = [
+            item for item in results if item["score"] >= self.min_score
+        ][:3]
+        if not results:
             return {"found": False, "results": [], "error": None}
         return {"found": True, "results": results, "error": None}
