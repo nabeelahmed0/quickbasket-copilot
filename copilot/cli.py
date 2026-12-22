@@ -4,6 +4,7 @@ Usage:
     uv run python -m copilot.cli chat
     uv run python -m copilot.cli logs
     uv run python -m copilot.cli logs --last 20
+    uv run python -m copilot.cli rebuild-index
 
 The chat streams its work: it shows each tool step while the run is going and
 prints the reply once, at the end, because Feature 3 checks the reply before
@@ -22,7 +23,14 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
 
 from copilot.agent import build_agent, text_of
-from copilot.config import ModelConfigError, get_model
+from copilot.config import (
+    ModelConfigError,
+    get_embeddings,
+    get_model,
+    get_vector_client,
+    qdrant_collection,
+)
+from copilot.knowledge import build_index
 from copilot.logs import summarize_logs
 from copilot.store import Store
 
@@ -228,6 +236,27 @@ def cmd_logs(
     return 0
 
 
+def cmd_rebuild_index(write: Callable[[str], None] = print) -> int:
+    """Rebuild the help center collection and print page/chunk counts (K5)."""
+    try:
+        embeddings = get_embeddings()
+        client = get_vector_client()
+        counts = build_index(
+            client,
+            embeddings,
+            collection=qdrant_collection(),
+        )
+    except ModelConfigError as exc:
+        write(f"Cannot start: {exc}")
+        return 1
+    except Exception as exc:  # noqa: BLE001 - report rebuild failure clearly
+        write(f"Rebuild failed: {type(exc).__name__}")
+        return 1
+    write(f"Pages: {counts['pages']}")
+    write(f"Chunks: {counts['chunks']}")
+    return 0
+
+
 def _render_line(line: str) -> str:
     """One log line as a person reads it: `14:05:09 WARNING event thread=x key=value`."""
     try:
@@ -260,6 +289,8 @@ def main(argv: Iterable[str] | None = None) -> int:
             print("logs --last needs a number, for example: logs --last 20")
             return 1
         return cmd_logs(last=last)
+    if command == "rebuild-index":
+        return cmd_rebuild_index()
     print(UNKNOWN_COMMAND)
     return 1
 
