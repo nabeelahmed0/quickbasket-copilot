@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from qdrant_client import QdrantClient
 
 from copilot import cli, config, knowledge
@@ -23,6 +24,44 @@ HELP_DIR = ROOT / "data" / "help"
 def _no_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make sure a real .env on this laptop cannot leak into a test."""
     monkeypatch.setattr(config, "load_dotenv", lambda *args, **kwargs: None)
+
+
+class _MappedEmbeddings(Embeddings):
+    """Fake embeddings that map a test question to a known chunk's text."""
+
+    def __init__(self, base: Any, mapping: dict[str, str]) -> None:
+        self._base = base
+        self._mapping = mapping
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._base.embed_query(self._mapping.get(text, text))
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._base.embed_query(self._mapping.get(text, text)) for text in texts]
+
+
+class _StubVectorStore:
+    """Return controlled (Document, score) hits for cutoff tests."""
+
+    def __init__(self, hits: list[tuple[Document, float]]) -> None:
+        self.hits = hits
+
+    def similarity_search_with_score(self, query: str, k: int = 4) -> list[tuple[Document, float]]:
+        return self.hits[:k]
+
+
+class _BrokenClient:
+    """A Qdrant-like client whose every operation fails."""
+
+    def collection_exists(self, collection: str) -> bool:
+        raise ConnectionError("help center unreachable")
+
+
+class _OkClient:
+    """A Qdrant-like client that says the collection exists."""
+
+    def collection_exists(self, collection: str) -> bool:
+        return True
 
 
 def test_K1a_loads_20_pages_with_titles() -> None:
@@ -190,3 +229,136 @@ def test_K5b_rebuild_twice_no_duplicates() -> None:
     assert first == {"pages": 20, "chunks": 53}
     assert second == {"pages": 20, "chunks": 53}
     assert client.count(collection_name="quickbasket_help", exact=True).count == 53
+
+
+def test_K3b_search_uses_same_embeddings_and_finds_fresh_items() -> None:
+    fresh_text = (
+        "Fruit, vegetables, milk, bread, eggs and yogurt: within 1 day of delivery, "
+        "for damaged, wrong item, missing or expired."
+    )
+    embeddings = _MappedEmbeddings(
+        fake_embeddings(), {"Can I return milk after 2 days?": fresh_text}
+    )
+    client = memory_qdrant()
+    knowledge.build_index(client, embeddings, collection="k3_search")
+
+    result = knowledge.HelpSearch(client, embeddings, collection="k3_search").search(
+        "Can I return milk after 2 days?"
+    )
+
+    assert result["found"] is True
+    assert result["error"] is None
+    assert result["results"][0]["source"] == "Refund time limits › Fresh items"
+    assert result["results"][0]["file"] == "08-refund-time-limits.md"
+
+
+def test_K6a_search_exact_text_best_first_with_fields() -> None:
+    client = memory_qdrant()
+    knowledge.build_index(client, fake_embeddings(), collection="k6a")
+    delivery_text = (
+        "The delivery fee is Rs 150 per order. Delivery is free when the items in your "
+        "order cost Rs 5,000 or more."
+    )
+
+    result = knowledge.HelpSearch(client, fake_embeddings(), collection="k6a").search(
+        delivery_text
+    )
+
+    assert result["found"] is True
+    assert 1 <= len(result["results"]) <= 3
+    scores = [item["score"] for item in result["results"]]
+    assert scores == sorted(scores, reverse=True)
+    for item in result["results"]:
+        assert set(item) == {"text", "source", "file", "score"}
+    top = result["results"][0]
+    assert top["source"] == "Delivery times and fees › Delivery fee"
+    assert top["text"] == delivery_text
+    assert top["score"] == pytest.approx(1.0, abs=0.01)
+
+
+def test_K6b_delivery_fee_question_finds_source() -> None:
+    delivery_text = (
+        "The delivery fee is Rs 150 per order. Delivery is free when the items in your "
+        "order cost Rs 5,000 or more."
+    )
+    embeddings = _MappedEmbeddings(
+        fake_embeddings(), {"How much is the delivery fee?": delivery_text}
+    )
+    client = memory_qdrant()
+    knowledge.build_index(client, embeddings, collection="k6b")
+
+    result = knowledge.HelpSearch(client, embeddings, collection="k6b").search(
+        "How much is the delivery fee?"
+    )
+
+    assert result["found"] is True
+    assert len(result["results"]) <= 3
+    scores = [item["score"] for item in result["results"]]
+    assert scores == sorted(scores, reverse=True)
+    assert "Delivery times and fees › Delivery fee" in [
+        item["source"] for item in result["results"]
+    ]
+
+
+def test_K7a_below_cutoff_returns_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc = Document(
+        page_content="Some unrelated chunk",
+        metadata={"source": "Some page › Some heading", "file": "some.md"},
+    )
+    hits = [(doc, 0.2)]
+    monkeypatch.setattr(knowledge, "QdrantVectorStore", lambda **kwargs: _StubVectorStore(hits))
+    search = knowledge.HelpSearch(
+        _OkClient(),
+        fake_embeddings(),
+        collection="k7",
+        min_score=0.6,
+    )
+
+    result = search.search("Write me a poem about the sea")
+
+    assert result == {"found": False, "results": [], "error": None}
+
+
+def test_K7b_score_equal_cutoff_found_and_below_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc = Document(
+        page_content="Delivery fee text",
+        metadata={"source": "Delivery times and fees › Delivery fee", "file": "03.md"},
+    )
+    hits: list[tuple[Document, float]] = [(doc, 0.6)]
+    monkeypatch.setattr(knowledge, "QdrantVectorStore", lambda **kwargs: _StubVectorStore(hits))
+    search = knowledge.HelpSearch(
+        _OkClient(), fake_embeddings(), collection="k7", min_score=0.6
+    )
+
+    found = search.search("delivery fee")
+    assert found["found"] is True
+    assert len(found["results"]) == 1
+
+    hits[:] = [(doc, 0.59)]
+    missing = search.search("delivery fee")
+    assert missing["found"] is False
+    assert missing["results"] == []
+
+
+def test_K8a_unreachable_search_returns_error_no_crash() -> None:
+    search = knowledge.HelpSearch(
+        _BrokenClient(), fake_embeddings(), collection="quickbasket_help"
+    )
+
+    result = search.search("Do you deliver to Clifton?")
+
+    assert result["found"] is False
+    assert result["results"] == []
+    assert isinstance(result["error"], str) and result["error"]
+
+
+def test_K8b_missing_collection_returns_error_no_crash() -> None:
+    search = knowledge.HelpSearch(
+        memory_qdrant(), fake_embeddings(), collection="not_built_yet"
+    )
+
+    result = search.search("Do you deliver to Clifton?")
+
+    assert result["found"] is False
+    assert result["results"] == []
+    assert isinstance(result["error"], str) and result["error"]

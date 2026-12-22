@@ -146,3 +146,59 @@ def build_index(
         )
         store.add_documents(chunks)
     return {"pages": len(pages), "chunks": len(chunks)}
+
+
+class HelpSearch:
+    """Search the help center chunks with the shared embeddings and cutoff (K6-K8)."""
+
+    def __init__(
+        self,
+        client: Any,
+        embeddings: Any,
+        collection: str = "quickbasket_help",
+        min_score: float = 0.6,
+    ) -> None:
+        self.client = client
+        self.embeddings = embeddings
+        self.collection = collection
+        self.min_score = min_score
+
+    def search(self, query: str) -> dict[str, Any]:
+        """Return the best 3 chunks above the cutoff, or a clear error (K6-K8)."""
+        try:
+            collection_exists = getattr(self.client, "collection_exists", None)
+            if callable(collection_exists) and not collection_exists(self.collection):
+                return {
+                    "found": False,
+                    "results": [],
+                    "error": f"Help center collection '{self.collection}' is not available.",
+                }
+            store = QdrantVectorStore(
+                client=self.client,
+                collection_name=self.collection,
+                embedding=self.embeddings,
+            )
+            hits = store.similarity_search_with_score(query, k=3)
+        except Exception as exc:  # noqa: BLE001 - K8: never crash on Qdrant failure
+            return {
+                "found": False,
+                "results": [],
+                "error": f"Help center cannot be reached: {type(exc).__name__}",
+            }
+
+        results: list[dict[str, Any]] = []
+        for document, score in hits:
+            metadata = document.metadata or {}
+            results.append(
+                {
+                    "text": document.page_content,
+                    "source": str(metadata.get("source", "")),
+                    "file": str(metadata.get("file", "")),
+                    "score": float(score),
+                }
+            )
+        results.sort(key=lambda item: item["score"], reverse=True)
+        results = results[:3]
+        if not results or results[0]["score"] < self.min_score:
+            return {"found": False, "results": [], "error": None}
+        return {"found": True, "results": results, "error": None}
