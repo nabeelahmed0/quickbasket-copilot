@@ -154,6 +154,120 @@ class FakeChatModel(BaseChatModel):
         return self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
 
 
+ScriptedChatModel = FakeChatModel
+"""The Phase 2 name for the same scripted fake chat model (section 8)."""
+
+
+class FakeDesk:
+    """An offline stand-in for Feature 6's TicketDesk used by Feature 5 tests."""
+
+    def __init__(self) -> None:
+        self._tickets: list[dict[str, Any]] = []
+        self._next = 1
+
+    @property
+    def tickets(self) -> list[dict[str, Any]]:
+        return [dict(ticket) for ticket in self._tickets]
+
+    def seed(
+        self,
+        customer_id: str,
+        ticket_id: str | None = None,
+        *,
+        status: str = "open",
+        summary: str = "Test ticket",
+        order_id: str | None = None,
+        staff_reply: str | None = None,
+        internal_note: str = "",
+        reason: str = "not_found",
+        priority: str = "normal",
+    ) -> dict[str, Any]:
+        ticket_id = ticket_id or f"T-{self._next:04d}"
+        self._tickets.append(
+            {
+                "ticket_id": ticket_id,
+                "customer_id": customer_id,
+                "status": status,
+                "summary": summary,
+                "order_id": order_id,
+                "staff_reply": staff_reply,
+                "internal_note": internal_note,
+                "reason": reason,
+                "priority": priority,
+            }
+        )
+        try:
+            number = int(ticket_id.split("-")[-1])
+            self._next = max(self._next, number + 1)
+        except ValueError:
+            pass
+        return {"ticket_id": ticket_id, "status": status}
+
+    def create(
+        self,
+        customer_id: str,
+        reason: str,
+        summary: str,
+        category: str = "other",
+        priority: str | None = None,
+        order_id: str | None = None,
+        chat_summary: str = "",
+        refund: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        for ticket in self._tickets:
+            same_order = order_id is not None and ticket["order_id"] == order_id
+            same_reason = order_id is None and ticket["reason"] == reason
+            if (
+                ticket["customer_id"] == customer_id
+                and ticket["status"] == "open"
+                and (same_order or same_reason)
+            ):
+                ticket["internal_note"] += f"\nDuplicate: {summary}"
+                return {
+                    "ok": True,
+                    "ticket_id": ticket["ticket_id"],
+                    "status": ticket["status"],
+                    "existing": True,
+                }
+        ticket_id = f"T-{self._next:04d}"
+        self._next += 1
+        self._tickets.append(
+            {
+                "ticket_id": ticket_id,
+                "customer_id": customer_id,
+                "status": "open",
+                "summary": summary,
+                "order_id": order_id,
+                "staff_reply": None,
+                "internal_note": "",
+                "reason": reason,
+                "priority": priority or "normal",
+                "category": category,
+                "chat_summary": chat_summary,
+                "refund": refund,
+            }
+        )
+        return {
+            "ok": True,
+            "ticket_id": ticket_id,
+            "status": "open",
+            "existing": False,
+        }
+
+    def for_customer(self, customer_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "ticket_id": ticket["ticket_id"],
+                "status": ticket["status"],
+                "summary": ticket["summary"],
+                "order_id": ticket["order_id"],
+                "staff_reply": ticket["staff_reply"],
+            }
+            for ticket in self._tickets
+            if ticket["customer_id"] == customer_id
+        ]
+
+
 def fake_embeddings() -> DeterministicFakeEmbedding:
     """Return small deterministic embeddings for tests (P4)."""
     return DeterministicFakeEmbedding(size=64)
