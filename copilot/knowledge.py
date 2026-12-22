@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
+from langchain_qdrant import QdrantVectorStore
+from qdrant_client.models import Distance, VectorParams
 
 
 def _title_of(text: str, fallback: str) -> str:
@@ -113,3 +115,34 @@ def split_pages(pages: list[Document], max_chars: int = 800) -> list[Document]:
                     )
                 )
     return chunks
+
+
+def _embedding_size(embeddings: Any) -> int:
+    """Return one embedding's length from the embeddings object (K3, K4)."""
+    return len(embeddings.embed_query("QuickBasket help center"))
+
+
+def build_index(
+    client: Any,
+    embeddings: Any,
+    collection: str = "quickbasket_help",
+    folder: str | Path = "data/help",
+) -> dict[str, int]:
+    """Delete and recreate the help collection, then store every chunk (K3-K5)."""
+    pages = load_help_pages(folder)
+    chunks = split_pages(pages)
+    size = _embedding_size(embeddings)
+    if client.collection_exists(collection):
+        client.delete_collection(collection)
+    client.create_collection(
+        collection_name=collection,
+        vectors_config=VectorParams(size=size, distance=Distance.COSINE),
+    )
+    if chunks:
+        store = QdrantVectorStore(
+            client=client,
+            collection_name=collection,
+            embedding=embeddings,
+        )
+        store.add_documents(chunks)
+    return {"pages": len(pages), "chunks": len(chunks)}

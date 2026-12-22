@@ -30,6 +30,8 @@ DEFAULT_REQUESTS_PER_MINUTE = 6.0
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 DEFAULT_EMBEDDING_DIM = 768
 DEFAULT_QDRANT_PATH = "qdrant_data"
+DEFAULT_QDRANT_COLLECTION = "quickbasket_help"
+DEFAULT_MIN_SCORE = 0.6
 
 
 class ModelConfigError(RuntimeError):
@@ -135,6 +137,20 @@ def get_vector_client() -> Any:
         return QdrantClient(url=url, api_key=_setting("QDRANT_API_KEY"))
     path = _setting("QDRANT_PATH", DEFAULT_QDRANT_PATH)
     return QdrantClient(path=path)
+
+
+def qdrant_collection() -> str:
+    """Return the help collection name from the settings (K4)."""
+    return _setting("QDRANT_COLLECTION", DEFAULT_QDRANT_COLLECTION)
+
+
+def min_score() -> float:
+    """Return the search cutoff from MIN_SCORE, falling back to 0.6 (K7)."""
+    raw = _setting("MIN_SCORE")
+    try:
+        return float(raw) if raw else DEFAULT_MIN_SCORE
+    except ValueError:
+        return DEFAULT_MIN_SCORE
 
 
 def check_rag() -> int:
