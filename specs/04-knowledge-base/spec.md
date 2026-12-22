@@ -1,7 +1,7 @@
 # Spec: Help center knowledge base
 
 - Feature: 04 Help center knowledge base
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. No code, file names or libraries here.
 

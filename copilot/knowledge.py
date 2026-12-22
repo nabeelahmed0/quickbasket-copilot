@@ -122,6 +122,20 @@ def _embedding_size(embeddings: Any) -> int:
     return len(embeddings.embed_query("QuickBasket help center"))
 
 
+def _delete_collection_if_exists(client: Any, collection: str) -> None:
+    """Delete a collection, closing Qdrant's local SQLite handle first on Windows (K5)."""
+    if not client.collection_exists(collection):
+        return
+    inner = getattr(client, "_client", None)
+    collections = getattr(inner, "collections", None)
+    if isinstance(collections, dict):
+        existing = collections.get(collection)
+        close = getattr(existing, "close", None)
+        if callable(close):
+            close()
+    client.delete_collection(collection)
+
+
 def build_index(
     client: Any,
     embeddings: Any,
@@ -132,8 +146,7 @@ def build_index(
     pages = load_help_pages(folder)
     chunks = split_pages(pages)
     size = _embedding_size(embeddings)
-    if client.collection_exists(collection):
-        client.delete_collection(collection)
+    _delete_collection_if_exists(client, collection)
     client.create_collection(
         collection_name=collection,
         vectors_config=VectorParams(size=size, distance=Distance.COSINE),

@@ -220,7 +220,7 @@ def test_K5a_rebuild_prints_20_pages_53_chunks(
     assert client.count(collection_name="quickbasket_help", exact=True).count == 53
 
 
-def test_K5b_rebuild_twice_no_duplicates() -> None:
+def test_K5b_rebuild_twice_no_duplicates(tmp_path: Path) -> None:
     client = memory_qdrant()
 
     first = knowledge.build_index(client, fake_embeddings(), collection="quickbasket_help")
@@ -229,6 +229,14 @@ def test_K5b_rebuild_twice_no_duplicates() -> None:
     assert first == {"pages": 20, "chunks": 53}
     assert second == {"pages": 20, "chunks": 53}
     assert client.count(collection_name="quickbasket_help", exact=True).count == 53
+
+    local = QdrantClient(path=str(tmp_path / "qdrant_data"))
+    try:
+        knowledge.build_index(local, fake_embeddings(), collection="quickbasket_help")
+        knowledge.build_index(local, fake_embeddings(), collection="quickbasket_help")
+        assert local.count(collection_name="quickbasket_help", exact=True).count == 53
+    finally:
+        local.close()
 
 
 def test_K3b_search_uses_same_embeddings_and_finds_fresh_items() -> None:
