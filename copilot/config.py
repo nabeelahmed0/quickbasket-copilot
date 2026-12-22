@@ -32,6 +32,9 @@ DEFAULT_EMBEDDING_DIM = 768
 DEFAULT_QDRANT_PATH = "qdrant_data"
 DEFAULT_QDRANT_COLLECTION = "quickbasket_help"
 DEFAULT_MIN_SCORE = 0.6
+DEFAULT_DB_PATH = "db/quickbasket.db"
+DEFAULT_FRONTEND_ORIGIN = "http://localhost:3000"
+DEFAULT_MAX_MESSAGES_PER_10_MIN = 20
 
 
 class ModelConfigError(RuntimeError):
@@ -151,6 +154,26 @@ def min_score() -> float:
         return float(raw) if raw else DEFAULT_MIN_SCORE
     except ValueError:
         return DEFAULT_MIN_SCORE
+
+
+def frontend_origin() -> str:
+    """Return the configured website origin allowed to call the API (A10)."""
+    return _setting("FRONTEND_ORIGIN", DEFAULT_FRONTEND_ORIGIN) or DEFAULT_FRONTEND_ORIGIN
+
+
+def max_messages_per_10_min() -> int:
+    """Return the per-customer message limit, falling back to 20 (G15)."""
+    raw = _setting("MAX_MESSAGES_PER_10_MIN")
+    try:
+        value = int(raw) if raw else DEFAULT_MAX_MESSAGES_PER_10_MIN
+    except ValueError:
+        value = DEFAULT_MAX_MESSAGES_PER_10_MIN
+    return value if value > 0 else DEFAULT_MAX_MESSAGES_PER_10_MIN
+
+
+def db_path() -> str:
+    """Return the SQLite database path for tickets and refunds (T1)."""
+    return _setting("DB_PATH", DEFAULT_DB_PATH) or DEFAULT_DB_PATH
 
 
 def check_rag() -> int:
