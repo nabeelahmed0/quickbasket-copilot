@@ -16,10 +16,12 @@ from __future__ import annotations
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AnyMessage, AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel, Field, PrivateAttr
+from qdrant_client import QdrantClient
 
 
 def _message_from_reply(reply: Any, call_number: int) -> AnyMessage:
@@ -150,3 +152,13 @@ class FakeChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         return self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+def fake_embeddings() -> DeterministicFakeEmbedding:
+    """Return small deterministic embeddings for tests (P4)."""
+    return DeterministicFakeEmbedding(size=64)
+
+
+def memory_qdrant() -> QdrantClient:
+    """Return an in-memory Qdrant client for tests (P4)."""
+    return QdrantClient(":memory:")

@@ -14,16 +14,22 @@ one real call and prints the reply (S5).
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from qdrant_client import QdrantClient
 
 # The project's fixed "today" (client brief: today is 21 December 2026).
 DEFAULT_TODAY = "2026-12-21"
 DEFAULT_MODEL = "google_genai:gemini-3.1-flash-lite"
 DEFAULT_REQUESTS_PER_MINUTE = 6.0
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+DEFAULT_EMBEDDING_DIM = 768
+DEFAULT_QDRANT_PATH = "qdrant_data"
 
 
 class ModelConfigError(RuntimeError):
@@ -85,8 +91,75 @@ def get_model() -> Any:
     return init_chat_model(model_name, max_retries=3, rate_limiter=rate_limiter)
 
 
+def embedding_dim() -> int:
+    """Return EMBEDDING_DIM as a positive integer (P3)."""
+    raw = _setting("EMBEDDING_DIM", str(DEFAULT_EMBEDDING_DIM))
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ModelConfigError(f"EMBEDDING_DIM must be a whole number, got {raw!r}.") from exc
+    if value <= 0:
+        raise ModelConfigError(f"EMBEDDING_DIM must be positive, got {value}.")
+    return value
+
+
+def get_embeddings() -> Any:
+    """Build the embedding model named in EMBEDDING_MODEL (P3, section 4).
+
+    Never sets task_type: LangChain already marks pages and questions correctly.
+    """
+    api_key = _setting("GOOGLE_API_KEY")
+    if not api_key:
+        raise ModelConfigError(
+            "GOOGLE_API_KEY is missing. Copy .env.example to .env and paste your key "
+            "from https://aistudio.google.com (Get API key). Keep the key secret."
+        )
+
+    model_name = _setting("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+    if model_name.startswith("fastembed:"):
+        raise ModelConfigError(
+            "FastEmbed embeddings are not installed. Ask the lead before installing fastembed."
+        )
+
+    return GoogleGenerativeAIEmbeddings(
+        model=model_name,
+        google_api_key=api_key,
+        output_dimensionality=embedding_dim(),
+    )
+
+
+def get_vector_client() -> Any:
+    """Build the Qdrant client: cloud when QDRANT_URL is set, else local folder (P3)."""
+    url = _setting("QDRANT_URL")
+    if url:
+        return QdrantClient(url=url, api_key=_setting("QDRANT_API_KEY"))
+    path = _setting("QDRANT_PATH", DEFAULT_QDRANT_PATH)
+    return QdrantClient(path=path)
+
+
+def check_rag() -> int:
+    """Check embeddings and Qdrant for `python -m copilot.config rag` (P3)."""
+    try:
+        embeddings = get_embeddings()
+        client = get_vector_client()
+        vector = embeddings.embed_query("QuickBasket help center")
+        print(f"Embedding length: {len(vector)}")
+        client.get_collections()
+        print("Qdrant OK")
+        return 0
+    except ModelConfigError as exc:
+        print(f"Cannot start: {exc}")
+        return 1
+    except Exception as exc:  # noqa: BLE001 - report Qdrant/network errors clearly
+        print(f"Qdrant check failed: {type(exc).__name__}")
+        return 1
+
+
 def main() -> int:
-    """Check the key and the model: one real call, one printed reply (S5)."""
+    """Check the key and the model, or embeddings and Qdrant with `rag` (S5, P3)."""
+    if len(sys.argv) > 1 and sys.argv[1] == "rag":
+        return check_rag()
+
     try:
         model = get_model()
     except ModelConfigError as exc:
