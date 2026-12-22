@@ -39,3 +39,62 @@ def test_K1b_only_help_pages_not_staff_policy() -> None:
     joined = "\n".join(page.page_content for page in pages)
     assert "Fruit, vegetables, milk, bread, eggs and yogurt" in joined
     assert "data/policies.md" not in joined
+
+
+def test_K2a_refund_time_limits_chunks_metadata() -> None:
+    chunks = knowledge.split_pages(knowledge.load_help_pages())
+    limits = [chunk for chunk in chunks if chunk.metadata["file"] == "08-refund-time-limits.md"]
+
+    assert [chunk.metadata["heading"] for chunk in limits] == [
+        "Fresh items",
+        "Grocery and household items",
+        "Electronics",
+        "How we count days",
+    ]
+    fresh = limits[0]
+    assert fresh.metadata["title"] == "Refund time limits"
+    assert fresh.metadata["source"] == "Refund time limits › Fresh items"
+    expected = (
+        "Fruit, vegetables, milk, bread, eggs and yogurt: within 1 day of delivery, "
+        "for damaged, wrong item, missing or expired."
+    )
+    assert fresh.page_content == expected
+
+
+def test_K2b_office_orders_single_chunk() -> None:
+    chunks = knowledge.split_pages(knowledge.load_help_pages())
+    office = [chunk for chunk in chunks if chunk.metadata["file"] == "18-office-and-bulk-orders.md"]
+
+    assert len(office) == 1
+    assert office[0].metadata["heading"] == "Office orders"
+    assert office[0].metadata["source"] == "Office and bulk orders › Office orders"
+    assert office[0].page_content == (
+        "We take office and event orders of Rs 20,000 or more, with at least 2 days' "
+        "notice. Ask in the chat and our team will contact you."
+    )
+
+
+def test_K2c_long_section_split_max_800_with_overlap() -> None:
+    tokens = [f"token{index:03d}" for index in range(1, 201)]
+    body = " ".join(tokens)
+    page = Document(
+        page_content=f"# Long page\n\n## Long section\n{body}",
+        metadata={"file": "long.md", "title": "Long page"},
+    )
+
+    chunks = knowledge.split_pages([page], max_chars=800)
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert len(chunk.page_content) <= 800
+        assert chunk.metadata == {
+            "file": "long.md",
+            "title": "Long page",
+            "heading": "Long section",
+            "source": "Long page › Long section",
+        }
+    for left, right in zip(chunks, chunks[1:]):
+        assert left.page_content[-20:] in right.page_content
+    combined = " ".join(chunk.page_content for chunk in chunks)
+    for token in tokens:
+        assert token in combined

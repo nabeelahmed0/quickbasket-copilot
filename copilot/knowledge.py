@@ -37,3 +37,79 @@ def load_help_pages(folder: str | Path = "data/help") -> list[Document]:
             )
         )
     return pages
+
+
+def _sections_of(text: str) -> list[tuple[str, str]]:
+    """Return ``(heading, body)`` pairs split at ``## `` headings in page order."""
+    sections: list[tuple[str, str]] = []
+    heading: str | None = None
+    body_lines: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if heading is not None:
+                sections.append((heading, "\n".join(body_lines).strip()))
+            heading = line[3:].strip()
+            body_lines = []
+        elif heading is not None:
+            body_lines.append(line)
+    if heading is not None:
+        sections.append((heading, "\n".join(body_lines).strip()))
+    return sections
+
+
+def _split_long_text(text: str, max_chars: int, overlap: int) -> list[str]:
+    """Split one long section into chunks of at most max_chars with a small overlap."""
+    cleaned = text.strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    chunks: list[str] = []
+    start = 0
+    length = len(cleaned)
+    while start < length:
+        end = min(start + max_chars, length)
+        if end < length:
+            search_from = start + max(1, max_chars - overlap)
+            split_at = cleaned.rfind(" ", search_from, end)
+            if split_at > start:
+                end = split_at
+        chunk = cleaned[start:end].strip()
+        if chunk:
+            chunks.append(chunk)
+        if end >= length:
+            break
+        next_start = end - overlap
+        if next_start <= start:
+            next_start = end
+        while next_start < length and cleaned[next_start].isspace():
+            next_start += 1
+        start = next_start
+    return chunks
+
+
+def split_pages(pages: list[Document], max_chars: int = 800) -> list[Document]:
+    """Split pages at ``## `` headings and long sections into chunks (K2)."""
+    if max_chars <= 0:
+        raise ValueError("max_chars must be positive.")
+    overlap = min(100, max(1, max_chars // 8))
+    chunks: list[Document] = []
+    for page in pages:
+        file_name = str(page.metadata.get("file", ""))
+        title = str(page.metadata.get("title", ""))
+        for heading, body in _sections_of(page.page_content):
+            source = f"{title} › {heading}"
+            for piece in _split_long_text(body, max_chars, overlap):
+                chunks.append(
+                    Document(
+                        page_content=piece,
+                        metadata={
+                            "file": file_name,
+                            "title": title,
+                            "heading": heading,
+                            "source": source,
+                        },
+                    )
+                )
+    return chunks
