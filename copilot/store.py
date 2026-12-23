@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+import threading
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -86,7 +88,12 @@ class Store:
             pin the date and day counting stays deterministic.
     """
 
-    def __init__(self, data_dir: str = "data", today: str | date | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: str = "data",
+        today: str | date | None = None,
+        db_path: str | Path | None = None,
+    ) -> None:
         base = Path(data_dir)
         self.data_dir: Path = base  # where policies.md lives, for the agent's instructions
         raw_orders: list[dict[str, Any]] = json.loads(
@@ -103,17 +110,128 @@ class Store:
             today if isinstance(today, date) else date.fromisoformat(store_today())
         )
 
-        # per-store state, always starting empty (R18)
+        # per-store state, always starting empty (R18) unless loaded from db_path
         self._tickets: list[dict[str, Any]] = []
         self._refunds: list[dict[str, Any]] = []
         self._refunded_lines: set[tuple[str, str]] = set()
         self._next_ticket = 1
         self._next_refund = 1
+        self._lock = threading.RLock()
+        self._db_path: str | None = str(db_path) if db_path is not None else None
+        self._conn: sqlite3.Connection | None = None
+        if self._db_path is not None:
+            if self._db_path != ":memory:":
+                Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
+            self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
+            self._init_db()
+            self._load_db()
 
     @property
     def today(self) -> str:
         """The store's date as text, like "2026-12-21" (the agent's instructions use it)."""
         return self._today.isoformat()
+
+    # --- optional SQLite persistence (T1, X3) -------------------------------
+    def _init_db(self) -> None:
+        """Create the three persistence tables when db_path was given."""
+        assert self._conn is not None
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS refunds (
+                    refund_id TEXT PRIMARY KEY,
+                    order_id TEXT NOT NULL,
+                    sku TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    amount INTEGER NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS refunded_lines (
+                    order_id TEXT NOT NULL,
+                    sku TEXT NOT NULL,
+                    refund_id TEXT NOT NULL,
+                    PRIMARY KEY (order_id, sku)
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS store_tickets (
+                    ticket_id TEXT PRIMARY KEY,
+                    summary TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    order_id TEXT
+                )
+                """
+            )
+            self._conn.commit()
+
+    def _load_db(self) -> None:
+        """Load saved refunds, refunded lines and Phase 1 tickets."""
+        assert self._conn is not None
+        with self._lock:
+            refund_rows = self._conn.execute(
+                "SELECT refund_id, order_id, sku, reason, amount FROM refunds ORDER BY rowid"
+            ).fetchall()
+            self._refunds = [
+                {
+                    "refund_id": row["refund_id"],
+                    "order_id": row["order_id"],
+                    "sku": row["sku"],
+                    "reason": row["reason"],
+                    "amount": int(row["amount"]),
+                }
+                for row in refund_rows
+            ]
+            line_rows = self._conn.execute(
+                "SELECT order_id, sku FROM refunded_lines"
+            ).fetchall()
+            self._refunded_lines = {
+                (str(row["order_id"]), str(row["sku"])) for row in line_rows
+            }
+            ticket_rows = self._conn.execute(
+                "SELECT ticket_id, summary, category, priority, order_id "
+                "FROM store_tickets ORDER BY rowid"
+            ).fetchall()
+            self._tickets = [
+                {
+                    "ticket_id": row["ticket_id"],
+                    "summary": row["summary"],
+                    "category": row["category"],
+                    "priority": row["priority"],
+                    "order_id": row["order_id"],
+                }
+                for row in ticket_rows
+            ]
+        self._next_refund = self._highest_number(
+            (str(item["refund_id"]) for item in self._refunds), "RF"
+        ) + 1
+        self._next_ticket = self._highest_number(
+            (str(item["ticket_id"]) for item in self._tickets), "T"
+        ) + 1
+
+    @staticmethod
+    def _highest_number(ids: Any, prefix: str) -> int:
+        """Largest numeric part of ids like RF-0001 / T-0001, or 0."""
+        highest = 0
+        pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
+        for value in ids:
+            match = pattern.match(str(value))
+            if match:
+                highest = max(highest, int(match.group(1)))
+        return highest
+
+    def _next_number_from_db(self, prefix: str, table: str, column: str) -> int:
+        """The next number derived from saved rows, so live stores stay in sync."""
+        if self._conn is None:
+            return 1
+        rows = self._conn.execute(f"SELECT {column} FROM {table}").fetchall()
+        return self._highest_number((str(row[column]) for row in rows), prefix) + 1
 
     # --- orders (R1 to R4) -------------------------------------------------
     def get_order(self, order_id: Any) -> dict[str, Any] | None:
@@ -221,7 +339,15 @@ class Store:
         if days > limit:
             return refused(f"too late: day {days} after delivery, limit is {limit} day(s) for {category}")
 
-        if (normalised, line["sku"]) in self._refunded_lines:  # R13
+        already_refunded = (normalised, line["sku"]) in self._refunded_lines
+        if not already_refunded and self._conn is not None:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT 1 FROM refunded_lines WHERE order_id = ? AND sku = ?",
+                    (normalised, line["sku"]),
+                ).fetchone()
+            already_refunded = row is not None
+        if already_refunded:  # R13
             return refused("this item line was already refunded")
 
         amount = line["qty"] * line["price"]  # R12, delivery fee is never refunded
@@ -249,22 +375,66 @@ class Store:
         line = self._find_line(order, sku)
         assert line is not None  # check_refund already proved it
 
-        refund_id = f"RF-{self._next_refund:04d}"
-        self._next_refund += 1
-        self._refunds.append(
-            {
-                "refund_id": refund_id,
-                "order_id": normalised,
-                "sku": line["sku"],
-                "reason": _normalise_reason(reason),
-                "amount": check["amount"],
-            }
-        )
-        self._refunded_lines.add((normalised, line["sku"]))
+        record = {
+            "refund_id": "",
+            "order_id": normalised,
+            "sku": line["sku"],
+            "reason": _normalise_reason(reason),
+            "amount": check["amount"],
+        }
+        with self._lock:
+            if self._conn is not None:
+                self._next_refund = max(
+                    self._next_refund,
+                    self._next_number_from_db("RF", "refunds", "refund_id"),
+                )
+            refund_id = f"RF-{self._next_refund:04d}"
+            record["refund_id"] = refund_id
+            self._next_refund += 1
+            self._refunds.append(record)
+            self._refunded_lines.add((normalised, line["sku"]))
+            if self._conn is not None:
+                self._conn.execute(
+                    """
+                    INSERT INTO refunds (refund_id, order_id, sku, reason, amount)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        refund_id,
+                        normalised,
+                        line["sku"],
+                        record["reason"],
+                        check["amount"],
+                    ),
+                )
+                self._conn.execute(
+                    """
+                    INSERT OR REPLACE INTO refunded_lines (order_id, sku, refund_id)
+                    VALUES (?, ?, ?)
+                    """,
+                    (normalised, line["sku"], refund_id),
+                )
+                self._conn.commit()
         return {"ok": True, "refund_id": refund_id, "amount": check["amount"]}
 
     def list_refunds(self) -> list[dict[str, Any]]:
         """Every refund this store has paid (R14, R18)."""
+        if self._conn is not None:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT refund_id, order_id, sku, reason, amount "
+                    "FROM refunds ORDER BY rowid"
+                ).fetchall()
+            return [
+                {
+                    "refund_id": row["refund_id"],
+                    "order_id": row["order_id"],
+                    "sku": row["sku"],
+                    "reason": row["reason"],
+                    "amount": int(row["amount"]),
+                }
+                for row in rows
+            ]
         return [dict(refund) for refund in self._refunds]
 
     # --- tickets (R15 to R17) ---------------------------------------------
@@ -295,21 +465,59 @@ class Store:
             if normalised_order not in self._orders:
                 return {"ok": False, "error": f"order not found: {normalised_order}"}
 
-        ticket_id = f"T-{self._next_ticket:04d}"
-        self._next_ticket += 1
-        self._tickets.append(
-            {
-                "ticket_id": ticket_id,
-                "summary": summary,
-                "category": category,
-                "priority": priority,
-                "order_id": normalised_order,
-            }
-        )
+        record = {
+            "ticket_id": "",
+            "summary": summary,
+            "category": category,
+            "priority": priority,
+            "order_id": normalised_order,
+        }
+        with self._lock:
+            if self._conn is not None:
+                self._next_ticket = max(
+                    self._next_ticket,
+                    self._next_number_from_db("T", "store_tickets", "ticket_id"),
+                )
+            ticket_id = f"T-{self._next_ticket:04d}"
+            record["ticket_id"] = ticket_id
+            self._next_ticket += 1
+            self._tickets.append(record)
+            if self._conn is not None:
+                self._conn.execute(
+                    """
+                    INSERT INTO store_tickets
+                        (ticket_id, summary, category, priority, order_id)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ticket_id,
+                        summary,
+                        category,
+                        priority,
+                        normalised_order,
+                    ),
+                )
+                self._conn.commit()
         return {"ok": True, "ticket_id": ticket_id}
 
     def list_tickets(self) -> list[dict[str, Any]]:
         """Every ticket this store has created (R15, R18)."""
+        if self._conn is not None:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT ticket_id, summary, category, priority, order_id "
+                    "FROM store_tickets ORDER BY rowid"
+                ).fetchall()
+            return [
+                {
+                    "ticket_id": row["ticket_id"],
+                    "summary": row["summary"],
+                    "category": row["category"],
+                    "priority": row["priority"],
+                    "order_id": row["order_id"],
+                }
+                for row in rows
+            ]
         return [dict(ticket) for ticket in self._tickets]
 
     # --- helpers -----------------------------------------------------------

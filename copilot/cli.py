@@ -25,14 +25,20 @@ from langgraph.types import Command
 from copilot.agent import build_agent, text_of
 from copilot.config import (
     ModelConfigError,
+    db_path,
     get_embeddings,
     get_model,
     get_vector_client,
     qdrant_collection,
 )
 from copilot.knowledge import build_index
-from copilot.logs import summarize_logs
+from copilot.logs import log_customer_event, summarize_logs
 from copilot.store import Store
+from copilot.tickets import (
+    TicketDesk,
+    approve_refund_ticket,
+    reject_refund_ticket,
+)
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
 WELCOME = "QuickBasket support copilot. Type new for a new chat, exit to leave."
@@ -257,6 +263,191 @@ def cmd_rebuild_index(write: Callable[[str], None] = print) -> int:
     return 0
 
 
+def _staff_log_updated(ticket: dict[str, Any] | None, status: str) -> None:
+    """Log a staff status change as a masked customer ticket_updated event."""
+    if not isinstance(ticket, dict):
+        return
+    customer_id = str(ticket.get("customer_id") or "unknown")
+    log_customer_event(
+        DEFAULT_LOG_PATH,
+        customer_id,
+        "ticket_updated",
+        ticket_id=str(ticket.get("ticket_id") or ""),
+        status=status,
+    )
+
+
+def _print_ticket_detail(ticket: dict[str, Any], write: Callable[[str], None]) -> None:
+    """Print every T2 ticket field, including refund details."""
+    fields = (
+        "ticket_id",
+        "customer_id",
+        "order_id",
+        "category",
+        "priority",
+        "status",
+        "reason",
+        "summary",
+        "chat_summary",
+        "created_at",
+        "updated_at",
+        "staff_reply",
+        "internal_note",
+        "refund_sku",
+        "refund_amount",
+        "refund_reason",
+    )
+    for field in fields:
+        write(f"{field}: {ticket.get(field)}")
+
+
+def cmd_staff(
+    args: list[str],
+    write: Callable[[str], None] = print,
+) -> int:
+    """Run the terminal staff desk commands (T11)."""
+    if not args:
+        write(
+            "Usage: staff tickets | ticket T-0001 | reply T-0001 \"text\" | "
+            "status T-0001 resolved | approve T-0001 | reject T-0001 \"reason\""
+        )
+        return 1
+    action = args[0]
+    desk = TicketDesk(db_path=db_path())
+    try:
+        if action == "tickets":
+            tickets = desk.open_tickets()
+            if not tickets:
+                write("No open tickets.")
+                return 0
+            for ticket in tickets:
+                write(
+                    f"{ticket.get('ticket_id')} | {ticket.get('status')} | "
+                    f"{ticket.get('priority')} | {ticket.get('category')} | "
+                    f"{ticket.get('customer_id')} | {ticket.get('order_id')} | "
+                    f"{ticket.get('summary')}"
+                )
+            return 0
+
+        if action == "ticket":
+            if len(args) < 2:
+                write("Usage: staff ticket T-0001")
+                return 1
+            ticket_id = args[1]
+            ticket = desk.get(ticket_id)
+            if not isinstance(ticket, dict):
+                write(f"Ticket not found: {ticket_id}")
+                return 1
+            _print_ticket_detail(ticket, write)
+            return 0
+
+        if action == "reply":
+            if len(args) < 3:
+                write('Usage: staff reply T-0001 "Your reply"')
+                return 1
+            ticket_id = args[1]
+            text = " ".join(args[2:]).strip()
+            before = desk.get(ticket_id)
+            result = desk.reply(ticket_id, text)
+            if not isinstance(result, dict) or not result.get("ok"):
+                error = (
+                    result.get("error", "reply could not be saved")
+                    if isinstance(result, dict)
+                    else "reply could not be saved"
+                )
+                write(f"Error: {error}")
+                return 1
+            after = desk.get(ticket_id)
+            ticket = after if isinstance(after, dict) else before
+            status = str((ticket or {}).get("status", "waiting_on_customer"))
+            _staff_log_updated(
+                ticket if isinstance(ticket, dict) else before,
+                status,
+            )
+            write(f"Replied to {ticket_id} ({status}): {text}")
+            return 0
+
+        if action == "status":
+            if len(args) < 3:
+                write("Usage: staff status T-0001 resolved")
+                return 1
+            ticket_id = args[1]
+            status = args[2]
+            before = desk.get(ticket_id)
+            result = desk.set_status(ticket_id, status)
+            if not isinstance(result, dict) or not result.get("ok"):
+                error = (
+                    result.get("error", "status could not be changed")
+                    if isinstance(result, dict)
+                    else "status could not be changed"
+                )
+                write(f"Error: {error}")
+                return 1
+            _staff_log_updated(before, status)
+            write(f"{ticket_id} status: {status}")
+            return 0
+
+        if action == "approve":
+            if len(args) < 2:
+                write("Usage: staff approve T-0001")
+                return 1
+            ticket_id = args[1]
+            before = desk.get(ticket_id)
+            if not isinstance(before, dict):
+                write(f"Ticket not found: {ticket_id}")
+                return 1
+            store = Store(db_path=db_path())
+            result = approve_refund_ticket(desk, store, ticket_id)
+            if not isinstance(result, dict) or not result.get("ok"):
+                error = (
+                    result.get("error", "refund could not be approved")
+                    if isinstance(result, dict)
+                    else "refund could not be approved"
+                )
+                write(f"Refund not paid: {error}")
+                return 1
+            _staff_log_updated(before, "resolved")
+            customer_id = str(before.get("customer_id") or "unknown")
+            log_customer_event(
+                DEFAULT_LOG_PATH,
+                customer_id,
+                "refund_paid",
+                refund_id=result.get("refund_id"),
+                amount=result.get("amount"),
+            )
+            write(
+                f"Refund {result.get('refund_id')} paid: Rs {result.get('amount')}. "
+                f"Ticket {ticket_id} is resolved."
+            )
+            return 0
+
+        if action == "reject":
+            if len(args) < 2:
+                write('Usage: staff reject T-0001 "reason"')
+                return 1
+            ticket_id = args[1]
+            reason = " ".join(args[2:]).strip() if len(args) >= 3 else ""
+            before = desk.get(ticket_id)
+            result = reject_refund_ticket(desk, ticket_id, reason)
+            if not isinstance(result, dict) or not result.get("ok"):
+                error = (
+                    result.get("error", "refund could not be rejected")
+                    if isinstance(result, dict)
+                    else "refund could not be rejected"
+                )
+                write(f"Error: {error}")
+                return 1
+            _staff_log_updated(before, "resolved")
+            write(f"Ticket {ticket_id} rejected and resolved: {reason}")
+            return 0
+    except Exception as exc:  # noqa: BLE001 - staff commands must not crash
+        write(f"Error: {type(exc).__name__}: {exc}")
+        return 1
+
+    write(f"Unknown staff command: {action}")
+    return 1
+
+
 def _render_line(line: str) -> str:
     """One log line as a person reads it: `14:05:09 WARNING event thread=x key=value`."""
     try:
@@ -291,6 +482,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         return cmd_logs(last=last)
     if command == "rebuild-index":
         return cmd_rebuild_index()
+    if command == "staff":
+        return cmd_staff(args[1:])
     print(UNKNOWN_COMMAND)
     return 1
 
