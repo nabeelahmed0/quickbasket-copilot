@@ -89,6 +89,80 @@ def log_event(path: Any, event: str, level: str = "INFO", **fields: Any) -> dict
     return line
 
 
+def log_customer_event(
+    path: Any,
+    customer_id: Any,
+    event: str,
+    level: str = "INFO",
+    **fields: Any,
+) -> dict[str, Any]:
+    """Write one masked customer log line, keeping it at most 500 characters (A12)."""
+    cleaned = {key: _clean(value) for key, value in fields.items()}
+    text = cleaned.get("text")
+    if isinstance(text, str):
+        cleaned["text"] = text[:_TEXT_LIMITS.get(event, _DEFAULT_TEXT_LIMIT)]
+
+    thread_id = cleaned.pop("thread_id", None)
+    line: dict[str, Any] = {
+        "time": datetime.now().isoformat(timespec="seconds"),
+        "level": level,
+        "event": event,
+    }
+    if thread_id is not None:
+        line["thread_id"] = _clean(thread_id)
+    line["customer_id"] = _clean(customer_id)
+    for key, value in cleaned.items():
+        if key != "customer_id":
+            line[key] = value
+
+    _fit_line(line, 500)
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+    return line
+
+
+def _fit_line(line: dict[str, Any], limit: int) -> None:
+    """Trim the longest unprotected string until the JSON line fits the limit."""
+    protected = {"time", "level", "event", "thread_id", "customer_id"}
+
+    def length() -> int:
+        return len(json.dumps(line, ensure_ascii=False))
+
+    while length() > limit:
+        best_path: tuple[Any, ...] | None = None
+        best_text = ""
+        stack: list[tuple[tuple[Any, ...], Any]] = [((), line)]
+        while stack:
+            path, value = stack.pop()
+            if isinstance(value, str):
+                if len(value) > len(best_text):
+                    if not (len(path) == 1 and path[0] in protected):
+                        best_path, best_text = path, value
+            elif isinstance(value, dict):
+                for key, item in value.items():
+                    stack.append((path + (key,), item))
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    stack.append((path + (index,), item))
+        if best_path is None or not best_text:
+            break
+        overflow = length() - limit
+        keep = max(0, len(best_text) - overflow - 3)
+        replacement = best_text[:keep] + "..." if keep > 0 else ""
+        if len(replacement) >= len(best_text):
+            replacement = best_text[: max(0, len(best_text) - 1)]
+        if len(best_path) == 1:
+            line[best_path[0]] = replacement
+        else:
+            parent: Any = line
+            for key in best_path[:-1]:
+                parent = parent[key]
+            parent[best_path[-1]] = replacement
+
+
 def summarize_logs(path: Any) -> dict[str, int]:
     """Count what happened in the log file (L7).
 
