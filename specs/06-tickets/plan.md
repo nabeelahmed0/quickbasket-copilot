@@ -21,10 +21,10 @@
 | `copilot/customer_agent.py` | Changed | Wire the real desk + triage/fallback into `build_customer_agent`/`chat_once` and the customer tools; handle T8 automatic refund vs refund ticket, T4 handover/tool-error/chat-flagged tickets, T10 public tickets, T13 no customer approval/status, and T12 logs. |
 | `copilot/api.py` | Changed | Use the real handover detector/triage/desk in `create_app`, append the T9 ticket sentence, keep `/api/tickets` public-only, return safe `tool_error` tickets, and log customer events with `customer_id`. |
 | `copilot/cli.py` | Changed | Add the exact `staff tickets`, `staff ticket T-0001`, `staff reply`, `staff status`, `staff approve` and `staff reject` commands with clear output/errors and T12 staff logs. |
-| `tests/test_tickets.py` | New | Offline tests for persistence, fields, statuses, handover detection, triage, duplicate rule, public/desk views, staff desk/CLI, logs and restart behavior (34 tests). |
-| `tests/test_api.py` | Changed | Offline chat/API tests for handover reasons, T9 replies, T12 customer logs, T13 refusals, X2 customer refunds and X4 triage reply (16 tests). |
-| `tests/test_customer_agent.py` | Changed | Offline customer-tool tests for the large-refund ticket and all T8 refund boundary cases (7 tests). |
-| `tests/test_agent.py` | Changed | Add the X2-c regression test confirming the Phase 1 staff copilot still requires approval before every refund. |
+| `tests/test_tickets.py` | New | All 58 offline Feature 6 acceptance tests (T1-a to X4-c): persistence, fields, statuses, handover, reasons, triage, duplicate rule, refunds, replies, public/desk views, staff CLI, logs, refund tickets, restart and regressions. |
+| `tests/test_api.py` | Unchanged | Feature 5 tests stay as delivered; Feature 6 API tests live in `tests/test_tickets.py` so they use the real ticket desk and triage instead of Feature 5's autouse fake-desk fixture. |
+| `tests/test_customer_agent.py` | Unchanged | Feature 5 tests stay as delivered; Feature 6 tool/refund tests live in `tests/test_tickets.py`. |
+| `tests/test_agent.py` | Unchanged | Phase 1 tests stay as delivered; the X2-c approval regression test lives in `tests/test_tickets.py`. |
 | `copilot/config.py` | Unchanged | Existing setting helpers and `get_embeddings` / `get_vector_client` stay as delivered; `DB_PATH` is read through the existing configuration helper. |
 | `copilot/logs.py` | Unchanged | Reuse the existing masked customer logging helper and Phase 1 format; no new logging API is needed. |
 
