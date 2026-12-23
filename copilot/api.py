@@ -16,6 +16,9 @@ from pydantic import BaseModel
 
 from copilot import config
 from copilot.customer_agent import (
+    _owns_order,
+    _ticket_priority_after_create,
+    _triage_ticket_fields,
     build_customer_agent,
     chat_once,
     check_login,
@@ -105,7 +108,7 @@ def create_app(
     if model is None:
         model = config.get_model()
     if store is None:
-        store = Store()
+        store = Store(db_path=config.db_path())
     if desk is None:
         desk = _default_desk()
     if search is None:
@@ -186,12 +189,22 @@ def create_app(
         if reason:
             try:
                 summary = message.strip()[:200] or "Customer asked for human support"
+                fields = _triage_ticket_fields(
+                    model, desk, message, summary, reason
+                )
+                order_id = (
+                    _owns_order(customer_id, fields["order_id"], customers)
+                    if fields.get("order_id")
+                    else None
+                )
                 created = desk.create(
                     customer_id,
                     reason,
-                    summary,
-                    order_id=None,
-                    chat_summary=message[:500],
+                    fields["summary"],
+                    category=fields["category"],
+                    priority=fields["priority"],
+                    order_id=order_id,
+                    chat_summary=message,
                 )
                 if isinstance(created, dict) and created.get("ok"):
                     ticket_id = str(created.get("ticket_id"))
@@ -205,15 +218,19 @@ def create_app(
                         reason=reason,
                         ticket_id=ticket_id,
                     )
-                    log_customer_event(
-                        log_path,
-                        customer_id,
-                        "ticket_created",
-                        thread_id=thread_id,
-                        ticket_id=ticket_id,
-                        reason=reason,
-                        priority=_PRIORITY.get(reason, "normal"),
+                    priority = _ticket_priority_after_create(
+                        desk, ticket_id, fields["priority"]
                     )
+                    if not created.get("existing"):
+                        log_customer_event(
+                            log_path,
+                            customer_id,
+                            "ticket_created",
+                            thread_id=thread_id,
+                            ticket_id=ticket_id,
+                            reason=reason,
+                            priority=priority,
+                        )
             except Exception as exc:  # noqa: BLE001 - never crash the chat
                 log_customer_event(
                     log_path,
