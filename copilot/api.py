@@ -8,6 +8,7 @@ logout, and never logged.
 from __future__ import annotations
 
 import secrets
+import time
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,17 @@ from copilot.logs import log_customer_event
 from copilot.store import Store
 
 WRONG_LOGIN = "Wrong customer ID or digits."
+RATE_LIMITED = "Too many messages. Please wait a moment and try again shortly."
+LOCKED_LOGIN = "Too many wrong attempts. Please try again shortly."
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+_LIMIT_WINDOW_SECONDS = 600.0
+_LOCK_SECONDS = 600.0
+_MAX_WRONG_LOGINS = 5
+
+
+def _now() -> float:
+    """Monotonic clock for the per-app G15/G16 windows (tests monkeypatch it)."""
+    return time.monotonic()
 _APOLOGY = (
     "I am sorry, something went wrong on our side. "
     "I can create a ticket so our team can help you."
@@ -131,6 +142,42 @@ def create_app(
         log_path=log_path,
     )
     sessions: dict[str, str] = {}
+    chat_times: dict[str, list[float]] = {}
+    login_failures: dict[str, list[float]] = {}
+    locks: dict[str, float] = {}
+
+    def _recent(times: list[float], now: float) -> list[float]:
+        cutoff = now - _LIMIT_WINDOW_SECONDS
+        return [stamp for stamp in times if stamp > cutoff]
+
+    def _chat_allowed(customer_id: str) -> bool:
+        now = _now()
+        times = _recent(chat_times.get(customer_id, []), now)
+        if len(times) >= limit:
+            chat_times[customer_id] = times
+            return False
+        times.append(now)
+        chat_times[customer_id] = times
+        return True
+
+    def _login_locked(customer_id: str) -> bool:
+        now = _now()
+        lock_until = locks.get(customer_id)
+        if lock_until is None:
+            return False
+        if now < lock_until:
+            return True
+        locks.pop(customer_id, None)
+        login_failures.pop(customer_id, None)
+        return False
+
+    def _record_wrong_login(customer_id: str) -> None:
+        now = _now()
+        failures = _recent(login_failures.get(customer_id, []), now)
+        failures.append(now)
+        login_failures[customer_id] = failures
+        if len(failures) >= _MAX_WRONG_LOGINS:
+            locks[customer_id] = now + _LOCK_SECONDS
 
     app = FastAPI(title="QuickBasket Customer Assistant")
     app.state.max_messages = limit
@@ -168,14 +215,20 @@ def create_app(
     @app.post("/api/login")
     def login(body: LoginRequest) -> dict[str, str]:
         customer_id = body.customer_id if isinstance(body.customer_id, str) else ""
+        key = customer_id.strip()
+        if _login_locked(key):
+            raise HTTPException(status_code=429, detail=LOCKED_LOGIN)
         if not check_login(customers, customer_id, body.last4):
-            log_id = customer_id.strip() if customer_id.strip() else "unknown"
+            log_id = key if key else "unknown"
             log_customer_event(
                 log_path, log_id, "login", level="WARNING", ok=False
             )
+            _record_wrong_login(key)
             raise HTTPException(status_code=401, detail=WRONG_LOGIN)
         token = secrets.token_urlsafe(32)
         sessions[token] = customer_id
+        login_failures.pop(key, None)
+        locks.pop(key, None)
         log_customer_event(log_path, customer_id, "login", level="INFO", ok=True)
         customer = customers[customer_id]
         return {
@@ -195,6 +248,16 @@ def create_app(
         chat_id = body.chat_id
         message = body.message
         thread_id = f"{customer_id}:{chat_id}"
+
+        if not _chat_allowed(customer_id):
+            log_customer_event(
+                log_path,
+                customer_id,
+                "rate_limited",
+                level="WARNING",
+                thread_id=thread_id,
+            )
+            raise HTTPException(status_code=429, detail=RATE_LIMITED)
 
         handover_ticket: dict[str, str] | None = None
         reason = _detect_handover(message)

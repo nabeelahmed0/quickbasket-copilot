@@ -23,6 +23,13 @@ from copilot.safety import mask_pii
 # A Google API key, wherever it appears in a logged value (L4-c).
 _API_KEY = re.compile(r"AIza[0-9A-Za-z_-]{10,}")
 
+# Bearer/session-token shaped values and key=value or key: value secrets (G18).
+_BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}")
+_KEY_VALUE = re.compile(
+    r"(?i)\b(api[_-]?key|apikey|access[_-]?token|token|secret|password|passwd)"
+    r"(\s*[=:]\s*)([\"']?)([A-Za-z0-9._~+/=-]{6,})\3"
+)
+
 # How long the `text` field may be, per event (section 6).
 _TEXT_LIMITS: dict[str, int] = {"guardrail_blocked": 200}
 _DEFAULT_TEXT_LIMIT = 500
@@ -40,10 +47,18 @@ _ZERO: dict[str, int] = {
 }
 
 
+def sanitize_text(value: Any) -> str:
+    """Return text with personal data and key/token-shaped values hidden (G18)."""
+    text = str(value)
+    text = _API_KEY.sub("[API_KEY]", text)
+    text = _BEARER.sub("Bearer [TOKEN]", text)
+    return _KEY_VALUE.sub(r"\1\2[REDACTED]", text)
+
+
 def _clean(value: Any) -> Any:
     """Hide personal data and anything key-shaped, also inside dicts and lists."""
     if isinstance(value, str):
-        return _API_KEY.sub("[API_KEY]", mask_pii(value))
+        return mask_pii(sanitize_text(value))
     if isinstance(value, dict):
         return {key: _clean(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
