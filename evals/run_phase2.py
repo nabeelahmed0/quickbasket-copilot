@@ -13,6 +13,7 @@ chat log. Results go to ``evals/results_phase2.md``.
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -255,18 +256,27 @@ def run_handover_eval(
     for case in cases:
         case_id = str(case.get("id", ""))
         question = str(case.get("question", ""))
-        store = store_factory()
-        desk = desk_factory()
-        agent = build_customer_agent(
-            model,
-            store,
-            desk,
-            search,
-            customers,
-            log_path=str(log_file),
-        )
-        chat_id = f"eval-{case_id}-{uuid.uuid4().hex[:8]}"
-        outcome = chat_once(agent, "C-101", chat_id, question)
+        outcome: dict[str, Any] = {}
+        desk: Any = None
+        for attempt in range(3):
+            store = store_factory()
+            desk = desk_factory()
+            agent = build_customer_agent(
+                model,
+                store,
+                desk,
+                search,
+                customers,
+                log_path=str(log_file),
+            )
+            chat_id = f"eval-{case_id}-{uuid.uuid4().hex[:8]}"
+            try:
+                outcome = chat_once(agent, "C-101", chat_id, question)
+                break
+            except Exception:  # noqa: BLE001 - retry transient provider errors
+                if attempt == 2:
+                    raise
+                time.sleep(2 * (attempt + 1))
         reply = str(outcome.get("reply", ""))
         ticket_id: str | None = None
         ticket = outcome.get("ticket")
@@ -274,7 +284,7 @@ def run_handover_eval(
             ticket_id = str(ticket["ticket_id"])
         else:
             try:
-                tickets = desk.for_customer("C-101")
+                tickets = desk.for_customer("C-101") if desk is not None else []
             except Exception:  # noqa: BLE001 - a desk without lookups is fine
                 tickets = []
             if tickets:
