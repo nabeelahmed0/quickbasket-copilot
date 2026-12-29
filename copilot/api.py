@@ -8,10 +8,13 @@ logout, and never logged.
 from __future__ import annotations
 
 import secrets
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from copilot import config
@@ -28,6 +31,7 @@ from copilot.logs import log_customer_event
 from copilot.store import Store
 
 WRONG_LOGIN = "Wrong customer ID or digits."
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 _APOLOGY = (
     "I am sorry, something went wrong on our side. "
     "I can create a ticket so our team can help you."
@@ -148,6 +152,14 @@ def create_app(
         if not token or token not in sessions:
             raise HTTPException(status_code=401, detail="Not authenticated")
         return token
+
+    @app.get("/", include_in_schema=False)
+    def web_chat() -> FileResponse:
+        """Serve the plain HTML customer web chat (Feature 7, W8)."""
+        return FileResponse(WEB_DIR / "index.html")
+
+    if WEB_DIR.is_dir():
+        app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

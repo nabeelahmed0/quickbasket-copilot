@@ -1,0 +1,420 @@
+:root {
+  color-scheme: light;
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --ink: #17231c;
+  --muted: #516157;
+  --line: #d5dfd8;
+  --brand: #167a45;
+  --brand-dark: #0f5d34;
+  --user-bubble: #d9f2e3;
+  --bot-bubble: #eef1f3;
+  --ticket-bg: #fff4d6;
+  --ticket-line: #d8b45a;
+  --error-bg: #fdecee;
+  --error-ink: #8b1424;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.45;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 9px 14px;
+  overflow-wrap: anywhere;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #8ec7a8;
+  outline-offset: 2px;
+}
+
+.primary {
+  background: var(--brand);
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--brand-dark);
+}
+
+.secondary {
+  background: #ffffff;
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.secondary:hover:not(:disabled) {
+  background: #edf4ef;
+}
+
+#app {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px;
+}
+
+.brand {
+  margin: 0;
+  color: var(--brand);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.login-view {
+  display: flex;
+  justify-content: center;
+  padding: 8vh 0 20px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 20px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(23, 35, 28, 0.06);
+}
+
+.login-card h1 {
+  margin: 4px 0 6px;
+  font-size: 1.45rem;
+}
+
+.hint {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 0.93rem;
+  overflow-wrap: anywhere;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-form label {
+  margin-top: 8px;
+  font-weight: 650;
+  font-size: 0.92rem;
+}
+
+input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #b8c8bc;
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-height: 44px;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.login-form button {
+  margin-top: 14px;
+  width: 100%;
+}
+
+.error {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--error-bg);
+  color: var(--error-ink);
+  overflow-wrap: anywhere;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.identity {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.customer-label {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.header-actions button {
+  padding: 8px 11px;
+  font-size: 0.9rem;
+  min-height: 40px;
+}
+
+.chat-panel,
+.tickets-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 220px;
+  max-height: 58vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 2px 8px;
+}
+
+.message {
+  max-width: 88%;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.message.user {
+  align-self: flex-end;
+  background: var(--user-bubble);
+}
+
+.message.assistant {
+  align-self: flex-start;
+  background: var(--bot-bubble);
+}
+
+.message-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sources {
+  margin-top: 6px;
+  color: #3f5547;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.source-label {
+  font-weight: 700;
+}
+
+.ticket-badge {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 7px;
+  padding: 4px 9px;
+  background: var(--ticket-bg);
+  border: 1px solid var(--ticket-line);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.typing-note {
+  margin: 2px 2px 8px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.composer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.composer input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.composer button {
+  flex: 0 0 auto;
+  min-width: 72px;
+}
+
+.talk-button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.tickets-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.tickets-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.tickets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ticket-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fbfcfb;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ticket-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ticket-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ticket-status {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #e7f0ea;
+  color: #245137;
+  font-size: 0.8rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ticket-card p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.ticket-meta {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.staff-reply {
+  white-space: pre-wrap;
+}
+
+.empty {
+  margin: 12px 0;
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 480px) {
+  #app {
+    padding: 8px;
+  }
+
+  .login-view {
+    padding-top: 5vh;
+  }
+
+  .login-card,
+  .chat-panel,
+  .tickets-panel {
+    padding: 10px;
+  }
+
+  .message {
+    max-width: 94%;
+  }
+
+  .header-actions {
+    width: 100%;
+  }
+
+  .header-actions button {
+    flex: 1 1 auto;
+  }
+
+  .composer button {
+    min-width: 64px;
+  }
+}
