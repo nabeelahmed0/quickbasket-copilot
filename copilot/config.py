@@ -27,6 +27,7 @@ from qdrant_client import QdrantClient
 DEFAULT_TODAY = "2026-12-21"
 DEFAULT_MODEL = "google_genai:gemini-3.1-flash-lite"
 DEFAULT_REQUESTS_PER_MINUTE = 6.0
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 60
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 DEFAULT_EMBEDDING_DIM = 768
 DEFAULT_QDRANT_PATH = "qdrant_data"
@@ -93,7 +94,12 @@ def get_model() -> Any:
         max_bucket_size=1.0,
     )
     # No temperature: Gemini 3 keeps its default (S4).
-    return init_chat_model(model_name, max_retries=3, rate_limiter=rate_limiter)
+    return init_chat_model(
+        model_name,
+        max_retries=3,
+        timeout=DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        rate_limiter=rate_limiter,
+    )
 
 
 def embedding_dim() -> int:
